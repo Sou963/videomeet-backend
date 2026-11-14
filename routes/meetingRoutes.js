@@ -1,6 +1,7 @@
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import Meeting from "../models/Meeting.js";
+import Message from "../models/Message.js";
 import generateMeetingId from "../utils/generateMeetingId.js";
 import { requireAuth } from "../middleware/authMiddleware.js";
 import { guestJoinRateLimit } from "../middleware/guestJoinRateLimit.js";
@@ -371,6 +372,46 @@ async function endMeeting(req, res, next) {
 }
 
 router.post("/:meetingId/end", endMeeting);
-router.delete("/:meetingId", endMeeting);
+
+// ── Delete meeting permanently (host only) ─────────────────────────
+router.delete("/:meetingId", async (req, res, next) => {
+  try {
+    const meeting = await Meeting.findOne({ meetingId: req.params.meetingId });
+    if (!meeting) {
+      return res.status(404).json({ success: false, message: "Meeting not found" });
+    }
+    if (!meeting.hostId.equals(req.user._id)) {
+      return res.status(403).json({ success: false, message: "Only the host can delete this meeting" });
+    }
+
+    // Notify any active room participants and disconnect
+    const io = req.app.get("io");
+    if (io) {
+      io.to(meeting.meetingId).emit("meeting-deactivated", {
+        meetingId: meeting.meetingId,
+        reason: "deleted",
+      });
+      const roomSockets = io.sockets.adapter.rooms.get(meeting.meetingId);
+      if (roomSockets) {
+        for (const sid of Array.from(roomSockets)) {
+          const s = io.sockets.sockets.get(sid);
+          if (s) {
+            s.leave(meeting.meetingId);
+            s.data.room = null;
+            s.data.meetingId = null;
+          }
+        }
+      }
+    }
+
+    // Delete meeting messages and meeting record permanently from database
+    await Message.deleteMany({ meetingId: req.params.meetingId });
+    await Meeting.deleteOne({ meetingId: req.params.meetingId });
+
+    return res.json({ success: true, message: "Meeting permanently deleted" });
+  } catch (error) {
+    return next(error);
+  }
+});
 
 export default router;
