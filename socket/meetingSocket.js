@@ -34,6 +34,8 @@ function getRoomSockets(io, room) {
 
 /**
  * Build an array of { peerId, name, userId } for everyone in the room except `excludeId`.
+ * Current media flags travel with the member so a late joiner can render the
+ * right tile (and the screen-share stage) without waiting for an update.
  */
 function buildMemberList(io, room, excludeId) {
   const sockets = getRoomSockets(io, room);
@@ -47,6 +49,7 @@ function buildMemberList(io, room, excludeId) {
         name: s.data.name || "Participant",
         userId: s.data.userId || null,
         role: s.data.role,
+        ...(s.data.media || {}),
       });
     }
   }
@@ -386,11 +389,15 @@ export function configureMeetingSocket(io) {
         const room = roomValue(meetingId);
         if (!room || socket.data.room !== room) return;
         if (!(await hasActiveMembership(socket, room))) return;
-        socket.to(room).emit("media-status", {
-          peerId: socket.id,
+        const media = {
           audio: Boolean(audio),
           video: Boolean(video),
           screenSharing: Boolean(screenSharing),
+        };
+        socket.data.media = media;
+        socket.to(room).emit("media-status", {
+          peerId: socket.id,
+          ...media,
         });
       }
     );
