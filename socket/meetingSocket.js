@@ -353,7 +353,13 @@ export function configureMeetingSocket(io) {
         !targetId ||
         targetId === socket.id ||
         !signal ||
-        !["offer", "answer", "candidate", "ice-restart-request"].includes(signal.type)
+        ![
+          "offer",
+          "answer",
+          "candidate",
+          "ice-restart-request",
+          "negotiation-needed",
+        ].includes(signal.type)
       ) {
         return;
       }
