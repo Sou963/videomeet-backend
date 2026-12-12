@@ -3,9 +3,13 @@ import Message from "../models/Message.js";
 import { requireMeetingAccess } from "../middleware/meetingAccess.js";
 
 const router = Router();
-router.use(requireMeetingAccess);
 
-router.get("/:meetingId/messages", async (req, res, next) => {
+// NOTE: requireMeetingAccess must be attached per-route, not via
+// router.use(): the middleware reads req.params.meetingId, which Express
+// only populates after the route matches. With router.use() the param is
+// undefined and every request 403s ("Token is not authorized..."), which
+// silently broke chat history loading for everyone.
+router.get("/:meetingId/messages", requireMeetingAccess, async (req, res, next) => {
   try {
     const messages = await Message.find({ meetingId: req.params.meetingId })
       .sort({ createdAt: 1 })
@@ -16,7 +20,7 @@ router.get("/:meetingId/messages", async (req, res, next) => {
   }
 });
 
-router.post("/:meetingId/messages", async (req, res, next) => {
+router.post("/:meetingId/messages", requireMeetingAccess, async (req, res, next) => {
   try {
     if (!["active", "scheduled"].includes(req.meeting.status)) {
       return res.status(409).json({

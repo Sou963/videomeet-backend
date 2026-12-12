@@ -2,7 +2,18 @@ import jwt from "jsonwebtoken";
 import Meeting from "../models/Meeting.js";
 
 function getMeetingId(req) {
-  return req.params.meetingId || req.body?.meetingId || req.query.meetingId;
+  if (req.params.meetingId || req.body?.meetingId || req.query.meetingId) {
+    return req.params.meetingId || req.body?.meetingId || req.query.meetingId;
+  }
+  // Fallback for middleware mounted with router.use() (params not yet
+  // populated at that stage): pull the id out of the URL path.
+  const match = req.path?.match(/\/meetings\/([^/]+)/);
+  if (!match) return undefined;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
 }
 
 async function verifyMeetingAccess(req, res, next, { allowDeactivated = false } = {}) {
