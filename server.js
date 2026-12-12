@@ -20,6 +20,7 @@ import webrtcRoutes, { isTurnConfigured } from "./routes/webrtcRoutes.js";
 import geminiRoutes from "./routes/geminiRoutes.js";
 import { notFound, errorHandler } from "./middleware/errorMiddleware.js";
 import { configureMeetingSocket } from "./socket/meetingSocket.js";
+import { setupMongoAdapter } from "./socket/mongoAdapter.js";
 import { startMeetingDeactivationScheduler } from "./services/meetingDeactivation.js";
 
 const app = express();
@@ -70,7 +71,20 @@ configureMeetingSocket(io);
 console.info("Configuration loaded", { environmentPath });
 
 connectDatabase()
-  .then(() => {
+  .then(async () => {
+    // Multi-instance mode (behind the load balancer): sync Socket.IO
+    // rooms/signaling across processes via MongoDB. Failure falls back
+    // to the default in-memory adapter (single-instance behavior).
+    if (process.env.SOCKET_MONGO_ADAPTER === "true") {
+      try {
+        await setupMongoAdapter(io);
+      } catch (adapterError) {
+        console.warn(
+          "[Socket] MongoDB adapter unavailable, using in-memory adapter:",
+          adapterError.message
+        );
+      }
+    }
     startMeetingDeactivationScheduler(io);
     server.listen(process.env.PORT || 5000, () => console.log(`API ready on ${process.env.PORT || 5000}`));
   })
