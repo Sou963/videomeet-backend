@@ -409,16 +409,44 @@ export function configureMeetingSocket(io) {
     );
 
     // ── Chat ─────────────────────────────────────────────────────────
-    socket.on("chat-message", async ({ meetingId, message } = {}) => {
+    // Always ack (when the client asks) instead of silently dropping:
+    // a participant who sends before their socket has finished joining
+    // the room previously lost the message with no feedback anywhere.
+    socket.on("chat-message", async ({ meetingId, message } = {}, ack) => {
+      const reply = (payload) => {
+        if (typeof ack === "function") ack(payload);
+      };
       const room = roomValue(meetingId);
       const text = typeof message === "string" ? message.trim() : "";
-      if (!room || !text || text.length > 1500) return;
+      if (!room || !text || text.length > 1500) {
+        return reply({ ok: false, error: "Invalid message." });
+      }
 
       // Verify membership
-      if (socket.data.room !== room) return;
+      if (socket.data.room !== room) {
+        console.warn("[Socket] Chat dropped: sender not in room", {
+          socketId: socket.id,
+          role: socket.data.role,
+          room,
+        });
+        return reply({
+          ok: false,
+          error: "You have not joined the meeting yet. Please wait a moment and retry.",
+        });
+      }
 
       try {
-        if (!(await hasActiveMembership(socket, room))) return;
+        if (!(await hasActiveMembership(socket, room))) {
+          console.warn("[Socket] Chat dropped: membership check failed", {
+            socketId: socket.id,
+            role: socket.data.role,
+            room,
+          });
+          return reply({
+            ok: false,
+            error: "Message could not be sent. Please retry.",
+          });
+        }
         const item = await Message.create({
           meetingId: room,
           userId: socket.data.userId,
@@ -427,8 +455,10 @@ export function configureMeetingSocket(io) {
           message: text,
         });
         io.to(room).emit("chat-message", item);
-      } catch {
-        socket.emit("socket-error", { message: "Message could not be saved" });
+        reply({ ok: true });
+      } catch (error) {
+        console.error("[Socket] Chat save failed:", error.message);
+        reply({ ok: false, error: "Message could not be saved. Please retry." });
       }
     });
 
