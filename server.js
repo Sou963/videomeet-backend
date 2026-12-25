@@ -19,6 +19,15 @@ import userRoutes from "./routes/userRoutes.js";
 import webrtcRoutes, { isTurnConfigured } from "./routes/webrtcRoutes.js";
 import geminiRoutes from "./routes/geminiRoutes.js";
 import { notFound, errorHandler } from "./middleware/errorMiddleware.js";
+import {
+  securityHeaders,
+  permissionsPolicy,
+  apiLimiter,
+  loginLimiter,
+  registerLimiter,
+  passwordChangeLimiter,
+  geminiTokenLimiter,
+} from "./middleware/security.js";
 import { configureMeetingSocket } from "./socket/meetingSocket.js";
 import { setupMongoAdapter } from "./socket/mongoAdapter.js";
 import { startMeetingDeactivationScheduler } from "./services/meetingDeactivation.js";
@@ -34,7 +43,11 @@ const allowedOrigins = [
     .map((origin) => origin.trim())
     .filter(Boolean),
 ];
-const corsOptions = { origin: allowedOrigins, credentials: true };
+const corsOptions = {
+  origin: allowedOrigins,
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+};
 const io = new Server(server, {
   cors: corsOptions,
   pingTimeout: 60000,
@@ -44,8 +57,16 @@ const io = new Server(server, {
 });
 
 app.set("io", io);
+app.disable("x-powered-by");
+app.use(securityHeaders);
+app.use(permissionsPolicy);
 app.use(cors(corsOptions));
 app.use(express.json({ limit: "1mb" }));
+app.use("/api", apiLimiter);
+app.use("/api/auth/login", loginLimiter);
+app.use("/api/auth/register", registerLimiter);
+app.use("/api/users/me/password", passwordChangeLimiter);
+app.use("/api/gemini/live-token", geminiTokenLimiter);
 app.use(cookieParser());
 app.get("/api/health", (req, res) =>
   res.json({
