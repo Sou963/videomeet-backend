@@ -73,9 +73,13 @@ app.get("/api/health", (req, res) =>
     success: true,
     data: {
       status: "ok",
+      // turnConfigured only means TURN_URL + credentials are present in
+      // the environment; it cannot prove the relay accepts them (the
+      // frontend detects allocation failures from ICE candidate errors).
       webrtc: {
         turnConfigured: isTurnConfigured(),
       },
+      timestamp: new Date().toISOString(),
     },
   })
 );
